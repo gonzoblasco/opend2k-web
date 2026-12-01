@@ -1,0 +1,22 @@
+{
+  "name": "opend2k-web",
+  "version": "1.0.0",
+  "description": "OpenD2K web interface for serving game data",
+  "main": "index.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "test": "vitest run --reporter=default"
+  },
+  "keywords": [],
+  "author": "Gonzalo Blasco <gonzoblasco@example.com>",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vite-tsconfig-paths": "^6.1.1",
+    "vitest": "^2.1.9"
+  }
+}

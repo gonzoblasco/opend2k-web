@@ -1,0 +1,10 @@
+node_modules/
+/dist/
+.env
+*.R16
+*.MAP
+*.BIN
+*.MIS
+
+# render artifacts
+shot-*.png

@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenD2K Web — M1 terrain</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #101014; overflow: hidden; }
+    canvas#game { display: block; image-rendering: pixelated; cursor: grab; }
+    #hud {
+      position: fixed; left: 8px; top: 8px; padding: 4px 8px;
+      font: 12px/1.4 ui-monospace, Menlo, monospace; color: #cfd3dc;
+      background: rgba(0,0,0,0.55); border: 1px solid #2a2f3a; border-radius: 6px;
+      pointer-events: none; white-space: pre;
+    }
+  </style>
+</head>
+<body>
+  <div id="hud">booting…</div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

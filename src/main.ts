@@ -1,0 +1,123 @@
+import { parseMap } from "./formats/map";
+import { parseR16 } from "./formats/r16";
+import { buildTilesetAtlas } from "./render/tileset";
+import { drawTerrain } from "./render/terrain";
+import { parseTiledata } from "./formats/tiledata";
+import { buildEntities, drawEntities } from "./sim/entities";
+import { clampCamera, type Camera } from "./render/camera";
+
+const params = new URLSearchParams(location.search);
+const MAP_PATH = params.get("map") ?? "Missions/A1V1.MAP";
+const TILESET = params.get("tileset") ?? "BLOXTREE.R16";
+
+async function fetchBytes(rel: string): Promise<Uint8Array> {
+  const res = await fetch(`/gamedata/${rel}`);
+  if (!res.ok) throw new Error(`GET /gamedata/${rel} -> ${res.status}`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+async function main(): Promise<void> {
+  const hud = document.getElementById("hud") as HTMLDivElement;
+
+  const canvas = document.createElement("canvas");
+  canvas.id = "game";
+  document.body.appendChild(canvas);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("no 2d context");
+
+  const resize = () => {
+    canvas.width = Math.floor(window.innerWidth);
+    canvas.height = Math.floor(window.innerHeight);
+  };
+  resize();
+  window.addEventListener("resize", resize);
+
+  hud.textContent = `loading ${MAP_PATH} + ${TILESET}…`;
+
+  const [mapBuf, tsBuf] = await Promise.all([fetchBytes(MAP_PATH), fetchBytes(TILESET)]);
+  const mapAb = new ArrayBuffer(mapBuf.byteLength);
+  new Uint8Array(mapAb).set(mapBuf);
+  const map = parseMap(mapAb);
+  const frames = parseR16(tsBuf);
+  const atlas = buildTilesetAtlas(frames);
+
+  const tdBuf = await fetchBytes("bin/TILEDATA.BIN");
+  const table = parseTiledata(tdBuf);
+  const entities = buildEntities(map, table);
+
+  let cam: Camera = { x: 0, y: 0, zoom: 1 };
+
+  // Optional benchmark: ?bench=300 draws N frames and reports ms/frame.
+  if (params.has("bench")) {
+    const n = Number(params.get("bench")) || 300;
+    drawTerrain(ctx, map, atlas, cam, canvas.width, canvas.height); // warmup
+    const t0 = performance.now();
+    for (let i = 0; i < n; i++) {
+      cam.x = (i % 2) * 16;
+      drawTerrain(ctx, map, atlas, cam, canvas.width, canvas.height);
+    }
+    const ms = (performance.now() - t0) / n;
+    document.title = `BENCH_MS=${ms.toFixed(4)} N=${n}`;
+    hud.textContent = `bench ${n} frames: ${ms.toFixed(3)} ms/frame (${(1000 / ms).toFixed(0)} fps) — ${map.width}x${map.height}`;
+    return;
+  }
+
+  // --- input: drag to pan, wheel to integer zoom ---
+  let dragging = false;
+  let lastX = 0;
+  let lastY = 0;
+  canvas.addEventListener("mousedown", (e) => { dragging = true; lastX = e.clientX; lastY = e.clientY; });
+  window.addEventListener("mouseup", () => { dragging = false; });
+  window.addEventListener("mousemove", (e) => {
+    if (!dragging) return;
+    cam.x -= (e.clientX - lastX) / cam.zoom;
+    cam.y -= (e.clientY - lastY) / cam.zoom;
+    lastX = e.clientX; lastY = e.clientY;
+  });
+  canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const before = cam.zoom;
+    cam.zoom = Math.min(4, Math.max(1, cam.zoom + (e.deltaY < 0 ? 1 : -1)));
+    if (cam.zoom !== before) {
+      // keep the cursor anchored on the same world point
+      const wx = cam.x + e.clientX / before;
+      const wy = cam.y + e.clientY / before;
+      cam.x = wx - e.clientX / cam.zoom;
+      cam.y = wy - e.clientY / cam.zoom;
+    }
+  }, { passive: false });
+  canvas.addEventListener("keydown", () => {});
+
+  // --- render loop (independent of any simulation tick) ---
+  let framesDrawn = 0;
+  let lastFpsT = performance.now();
+  const render = () => {
+    cam = clampCamera(cam, map, canvas.width, canvas.height);
+    drawTerrain(ctx, map, atlas, cam, canvas.width, canvas.height);
+    drawEntities(ctx, entities, cam, canvas.width, canvas.height);
+
+    framesDrawn++;
+    const now = performance.now();
+    if (now - lastFpsT >= 500) {
+      const fps = (framesDrawn * 1000) / (now - lastFpsT);
+      hud.textContent =
+        `${map.width}×${map.height} · ${TILESET} · ${entities.length} ent · zoom ${cam.zoom}× · ${fps.toFixed(0)} fps · drag=pan wheel=zoom`;
+      framesDrawn = 0;
+      lastFpsT = now;
+    }
+    requestAnimationFrame(render);
+  };
+  requestAnimationFrame(render);
+}
+
+if (params.has("bench")) {
+  // Top-level await: in bench mode, block the load event until the real-time
+  // measurement finishes, so headless Chrome can read the result.
+  await main();
+} else {
+  main().catch((err) => {
+    const hud = document.getElementById("hud");
+    if (hud) hud.textContent = `ERROR: ${String(err?.message ?? err)}`;
+    console.error(err);
+  });
+}
