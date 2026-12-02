@@ -25,3 +25,7 @@ b3104.png
 u206.png
 fz-*.png
 critic-*.png
+
+# test evidence
+.test-artifacts/
+test/artifacts/

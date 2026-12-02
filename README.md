@@ -65,7 +65,7 @@ npm run sim:hash -- --map maps/6PLAY4.MAP --ticks 600 --seed 1
   as `src/formats/templates.cpp` does — cumulative art offsets, not index tables.
 - Draws real unit and building sprites from `DATA.R16`, recolouring house shades
   (palette indices 240-255) with `bin/COLOURS.BIN`; index 0 transparent, index 1 shadow.
-- Three-layer scene: ground (concrete/spice-aware), then entities in painter order
+- Three-layer scene: ground (concrete-aware), then entities in painter order
   (row, column, buildings before units on a tied cell) with the engine's `artHeight`
   anchor and full-rect culling.
 - Runs a deterministic fixed-tick clock and a reproducible state hash (Node == browser).
@@ -73,8 +73,8 @@ npm run sim:hash -- --map maps/6PLAY4.MAP --ticks 600 --seed 1
 **Does NOT (planned for M3+):**
 - No animations: only each entity's rest frame is drawn (no walk/attack/build frames).
 - No gameplay: no movement, pathfinding, combat, economy, production or AI.
-- No 3D. Spice tiles that need the neighbour-mask tables still draw the ground tile
-  (spice selection is behind an off-by-default flag, documented as debt).
+- No 3D. Spice tiles are not selected yet: `splitLayers` computes the spice layer but the
+  renderer draws the ground tile, so spice-heavy maps look like plain sand (M3 debt).
 - House defaults to the entity's side: `.MIS` files are not read yet, so campaign house
   assignment is unverified. Worms (`unitArt = -1`, no rest frame) are skipped.
 - On maps smaller than the viewport the initial camera is clamped to the edge (M3).
