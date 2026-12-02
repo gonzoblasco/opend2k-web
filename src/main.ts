@@ -18,6 +18,25 @@ async function fetchBytes(rel: string): Promise<Uint8Array> {
   return new Uint8Array(await res.arrayBuffer());
 }
 
+/** Fetch a .MAP and fail with a clear message if it is not one. */
+async function fetchMap(rel: string): Promise<Uint8Array> {
+  const bytes = await fetchBytes(rel);
+  if (!/\.map$/i.test(rel)) {
+    throw new Error(`?map=${rel} is not a .MAP file. Use e.g. ?map=Missions/A1V1.MAP or ?map=maps/6PLAY4.MAP`);
+  }
+  if (bytes.length < 4) throw new Error(`?map=${rel} is too small (${bytes.length} bytes) to be a .MAP`);
+  const w = bytes[0] | (bytes[1] << 8);
+  const h = bytes[2] | (bytes[3] << 8);
+  const expected = 4 + 4 * w * h;
+  if (w === 0 || h === 0 || expected !== bytes.length) {
+    throw new Error(
+      `?map=${rel} is not a valid .MAP (header says ${w}x${h} -> ${expected} bytes, file is ${bytes.length}). ` +
+      `Pick a real map: Missions/A1V1.MAP or maps/6PLAY4.MAP (the .MIS file next to a map is not a map).`,
+    );
+  }
+  return bytes;
+}
+
 async function main(): Promise<void> {
   const hud = document.getElementById("hud") as HTMLDivElement;
 
@@ -36,7 +55,7 @@ async function main(): Promise<void> {
 
   hud.textContent = `loading ${MAP_PATH} + ${TILESET}…`;
 
-  const [mapBuf, tsBuf] = await Promise.all([fetchBytes(MAP_PATH), fetchBytes(TILESET)]);
+  const [mapBuf, tsBuf] = await Promise.all([fetchMap(MAP_PATH), fetchBytes(TILESET)]);
   const mapAb = new ArrayBuffer(mapBuf.byteLength);
   new Uint8Array(mapAb).set(mapBuf);
   const map = parseMap(mapAb);
