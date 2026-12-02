@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "test": "vitest run --reporter=default"
+    "test": "vitest run --reporter=default",
+    "sim:hash": "tsx scripts/sim-hash.ts"
   },
   "keywords": [],
   "author": "Gonzalo Blasco <gonzoblasco@example.com>",
@@ -14,6 +15,7 @@
   "type": "module",
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
     "vite-tsconfig-paths": "^6.1.1",

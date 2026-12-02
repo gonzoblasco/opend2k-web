@@ -4,6 +4,8 @@ import { buildTilesetAtlas } from "./render/tileset";
 import { drawTerrain } from "./render/terrain";
 import { parseTiledata } from "./formats/tiledata";
 import { buildEntities, drawEntities } from "./sim/entities";
+import { World } from "./sim/world";
+import { runTicks } from "./sim/loop";
 import { clampCamera, type Camera } from "./render/camera";
 
 const params = new URLSearchParams(location.search);
@@ -44,6 +46,19 @@ async function main(): Promise<void> {
   const tdBuf = await fetchBytes("bin/TILEDATA.BIN");
   const table = parseTiledata(tdBuf);
   const entities = buildEntities(map, table);
+
+  // Browser hash mode: same input as the Node CLI must print the same hash.
+  if (params.has("hash")) {
+    const ticks = Number(params.get("ticks") ?? "600");
+    const seed = Number(params.get("seed") ?? "1");
+    const world = new World(seed);
+    for (const e of entities) world.addAtCell(e.side, e.type, e.tx, e.ty);
+    runTicks(world, ticks, []);
+    const hash = await world.stateHash();
+    hud.textContent = `HASH ${hash}`;
+    document.title = `HASH ${hash}`;
+    return;
+  }
 
   let cam: Camera = { x: 0, y: 0, zoom: 1 };
 
