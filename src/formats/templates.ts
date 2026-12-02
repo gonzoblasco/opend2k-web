@@ -38,6 +38,9 @@ export interface ArtTables {
   buildingCount: number;
   animationArtCount: number;
   weaponCount: number;
+  projectileArtCount: number;
+  projectileArtDirections: Int32Array;
+  animationArtFrames: Int32Array;
 }
 
 export interface Templates {
@@ -60,6 +63,7 @@ const MAX_WEAPONS = 64;
 const MAX_EXPLOSIONS = 64;
 const MAX_UNIT_ART = 90;
 const MAX_BUILDING_ART = 120;
+const NUM_EMPTY_UNIT_SIDEBAR_ICONS = 10;
 
 const OFF_BUILDINGS = MAX_UNITS * UNIT_SIZE; // 15360
 const OFF_WEAPONS = OFF_BUILDINGS + MAX_BUILDINGS * BUILDING_SIZE; // 42160
@@ -87,6 +91,8 @@ const T_UNIT_COUNT = 724;     // u8
 const T_ANIM_COUNT = 725;     // int32
 const T_EXPL_COUNT = 985;     // u8
 const T_WEAPON_COUNT = 986;   // int32
+const T_PROJ_DIRS = 990;      // 64 × int32
+const T_ANIM_FRAMES = 729;     // after animationArtCount (64 × int32)
 const T_PROJ_COUNT = 1246;    // u8
 const T_BLD_ART_COUNT = 1247; // int32
 const T_BLD_DIRS = 1251;      // 120 × int32
@@ -138,6 +144,9 @@ export function parseTemplates(buf: Uint8Array): Templates {
       buildingCount: dv.getUint8(T + T_BLD_COUNT),
       animationArtCount: dv.getInt32(T + T_ANIM_COUNT, true),
       weaponCount: dv.getInt32(T + T_WEAPON_COUNT, true),
+      projectileArtCount: dv.getUint8(T + T_PROJ_COUNT),
+      projectileArtDirections: int32Array(dv, T + T_PROJ_DIRS, MAX_WEAPONS),
+      animationArtFrames: int32Array(dv, T + T_ANIM_FRAMES, MAX_EXPLOSIONS),
     },
   };
 }
@@ -148,41 +157,85 @@ function int32Array(dv: DataView, off: number, n: number): Int32Array {
   return out;
 }
 
-/** First DATA.R16 frame of a unit's art (direction 0), or -1. */
-export function unitArtFrame(t: Templates, unitArtIndex: number): number {
-  if (unitArtIndex < 0 || unitArtIndex >= t.art.unitArtCount || unitArtIndex >= t.art.unitArtAnimationFrames.length) return -1;
-  return NUM_TECHNICAL_GRAPHICAL_ENTRIES + t.art.unitArtAnimationFrames[unitArtIndex];
+/**
+ * DATA.R16 art layout, mirroring computeImageIndexes (templates.cpp:20-63):
+ * technical entries first, then unit art, building art, projectiles, animations,
+ * icons, buildup art and building animations, each sized by the counts below.
+ *
+ *   unit art:     index += animFrames[i] * dirFrames[i]
+ *   building art: index += dirs[i] * 2 + 1
+ */
+export interface ArtIndexes {
+  unitArtFirstFrame: Int32Array;      // 90
+  buildingArtFirstFrame: Int32Array;  // 120
+  firstUnitIconFrame: number;
 }
 
-/** First DATA.R16 frame of a building's art, or -1. */
-export function buildingArtFrame(t: Templates, buildingArtIndex: number): number {
-  if (buildingArtIndex < 0 || buildingArtIndex >= t.art.buildingArtCount || buildingArtIndex >= t.art.buildingArtDirections.length) return -1;
-  return NUM_TECHNICAL_GRAPHICAL_ENTRIES + t.art.buildingArtDirections[buildingArtIndex];
+export function computeImageIndexes(t: Templates): ArtIndexes {
+  const a = t.art;
+  const unitArtFirstFrame = new Int32Array(MAX_UNIT_ART).fill(-1);
+  let index = NUM_TECHNICAL_GRAPHICAL_ENTRIES;
+  for (let i = 0; i < a.unitArtCount && i < MAX_UNIT_ART; i++) {
+    unitArtFirstFrame[i] = index;
+    index += a.unitArtAnimationFrames[i] * a.unitArtDirectionFrames[i];
+  }
+  const buildingArtFirstFrame = new Int32Array(MAX_BUILDING_ART).fill(-1);
+  for (let i = 0; i < a.buildingArtCount && i < MAX_BUILDING_ART; i++) {
+    buildingArtFirstFrame[i] = index;
+    index += a.buildingArtDirections[i] * 2 + 1;
+  }
+  // projectiles -> animations -> icons
+  for (let i = 0; i < a.projectileArtCount && i < MAX_WEAPONS; i++) index += a.projectileArtDirections[i];
+  for (let i = 0; i < a.animationArtCount && i < MAX_EXPLOSIONS; i++) index += a.animationArtFrames[i];
+  const firstUnitIconFrame = index;
+  index += a.unitCount + NUM_EMPTY_UNIT_SIDEBAR_ICONS;
+  return { unitArtFirstFrame, buildingArtFirstFrame, firstUnitIconFrame };
 }
 
 /**
- * Templates for a unit group, filtered to a house. `unitGroup` in TILEDATA is the
- * group id; a group has one template per house version (ownerHouse bitmask).
- * Falls back to the first template of that group when no house matches.
+ * House version of a unit/building group, mirroring computeHouseVersions
+ * (templates.cpp:66-90): the LAST template of the group whose OwnerHouse bit
+ * matches; if none, the first of that group. -1 = none.
  */
-export function unitTemplateForGroup(t: Templates, group: number, house: number): UnitTemplate | null {
-  let fallback: UnitTemplate | null = null;
+export function unitHouseVersion(t: Templates, group: number, house: number): number {
+  let first = -1;
+  let ver = -1;
   for (let i = 0; i < t.art.unitCount; i++) {
-    const u = t.units[i];
-    if (u.unitGroup !== group) continue;
-    if (fallback === null) fallback = u;
-    if (u.ownerHouse & (1 << house)) return u;
+    if (t.units[i].unitGroup !== group) continue;
+    if (first < 0) first = i;
+    if (ver < 0) ver = i;
+    if (t.units[i].ownerHouse & (1 << house)) ver = i;
   }
-  return fallback;
+  return ver >= 0 ? ver : first;
 }
 
-export function buildingTemplateForGroup(t: Templates, group: number, house: number): BuildingTemplate | null {
-  let fallback: BuildingTemplate | null = null;
+export function buildingHouseVersion(t: Templates, group: number, house: number): number {
+  let first = -1;
+  let ver = -1;
   for (let i = 0; i < t.art.buildingCount; i++) {
     const b = t.buildings[i];
     if (b.buildingGroup !== group) continue;
-    if (fallback === null) fallback = b;
-    if (b.ownerHouse & (1 << house)) return b;
+    if (first < 0) first = i;
+    if (ver < 0) ver = i;
+    if (b.ownerHouse & (1 << house)) ver = i;
   }
-  return fallback;
+  return ver >= 0 ? ver : first;
+}
+
+/** Frame of a unit group's art in direction 0 for a house, or -1. */
+export function unitFrameFor(t: Templates, idx: ArtIndexes, group: number, house: number): number {
+  const v = unitHouseVersion(t, group, house);
+  if (v < 0) return -1;
+  const art = t.units[v].unitArt;
+  if (art < 0 || art >= MAX_UNIT_ART || idx.unitArtFirstFrame[art] < 0) return -1;
+  return idx.unitArtFirstFrame[art];
+}
+
+/** Frame of a building group's art for a house, or -1. */
+export function buildingFrameFor(t: Templates, idx: ArtIndexes, group: number, house: number): number {
+  const v = buildingHouseVersion(t, group, house);
+  if (v < 0) return -1;
+  const art = t.buildings[v].buildingArt;
+  if (art < 0 || art >= MAX_BUILDING_ART || idx.buildingArtFirstFrame[art] < 0) return -1;
+  return idx.buildingArtFirstFrame[art];
 }

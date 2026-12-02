@@ -5,7 +5,7 @@ import { drawTerrain } from "./render/terrain";
 import { parseTiledata } from "./formats/tiledata";
 import { TileAtr } from "./formats/tileatr";
 import { buildEntities, drawEntities } from "./sim/entities";
-import { parseTemplates, unitTemplateForGroup, buildingTemplateForGroup, unitArtFrame, buildingArtFrame, type Templates } from "./formats/templates";
+import { parseTemplates, computeImageIndexes, unitFrameFor, buildingFrameFor, type Templates, type ArtIndexes } from "./formats/templates";
 import { parseColours } from "./formats/colours";
 import { SpriteAtlas } from "./render/sprites";
 import { painterOrder, isVisible } from "./render/scene";
@@ -141,6 +141,7 @@ async function main(): Promise<void> {
   // M2 art: real sprites from DATA.R16 + Templates.bin + COLOURS.BIN.
   let spriteAtlas: SpriteAtlas | null = null;
   let templates: Templates | null = null;
+  let artIndexes: ArtIndexes | null = null;
   try {
     const [dataBuf, tplBuf, colBuf] = await Promise.all([
       fetchBytes("DATA.R16"),
@@ -148,6 +149,7 @@ async function main(): Promise<void> {
       fetchBytes("bin/COLOURS.BIN"),
     ]);
     templates = parseTemplates(tplBuf);
+    artIndexes = computeImageIndexes(templates);
     const ramps = parseColours(colBuf);
     spriteAtlas = new SpriteAtlas(parseR16(dataBuf), ramps);
   } catch (e) {
@@ -156,16 +158,10 @@ async function main(): Promise<void> {
 
   /** Resolve the DATA.R16 frame for an entity (unit or building), or -1. */
   const frameFor = (kind: string, group: number, side: number): number => {
-    if (!templates) return -1;
+    if (!templates || !artIndexes) return -1;
     const house = side & 7;
-    if (kind === "unit") {
-      const u = unitTemplateForGroup(templates, group, house);
-      return u ? unitArtFrame(templates, u.unitArt) : -1;
-    }
-    if (kind === "building") {
-      const b = buildingTemplateForGroup(templates, group, house);
-      return b ? buildingArtFrame(templates, b.buildingArt) : -1;
-    }
+    if (kind === "unit") return unitFrameFor(templates, artIndexes, group, house);
+    if (kind === "building") return buildingFrameFor(templates, artIndexes, group, house);
     return -1;
   };
 
