@@ -15,9 +15,13 @@ const TILE_ATR_ENTRIES = 800;
 
 export class TileAtr {
   private flags: Uint32Array;
+  readonly hash: number;
 
   constructor(flags: Uint32Array) {
     this.flags = flags;
+    let h = 0;
+    for (let i = 0; i < flags.length; i++) h = (Math.imul(h, 31) + (flags[i] | 0)) | 0;
+    this.hash = h;
   }
 
   static parse(buf: Uint8Array): TileAtr {

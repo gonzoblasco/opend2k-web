@@ -81,6 +81,18 @@ async function main(): Promise<void> {
   } catch {
     atr = undefined; // no table: tiles drawn exactly as stored
   }
+  // A tile is "blank" (no picture of its own: outside-map / overlay hole) when
+  // its 16bpp frame is almost entirely transparent-black (0x0000).
+  const blank = new Uint8Array(frames.length);
+  frames.forEach((f, i) => {
+    if (f.type !== 1 || f.bpp !== 16) return;
+    const p = f.pixels as Uint16Array;
+    let z = 0;
+    for (let j = 0; j < p.length; j++) if (p[j] === 0) z++;
+    if (z / p.length > 0.9) blank[i] = 1;
+  });
+  const isBlank = (t: number) => t < blank.length && blank[t] === 1;
+
   const atlas = buildTilesetAtlas(frames, atr);
 
   const tdBuf = await fetchBytes("bin/TILEDATA.BIN");
@@ -105,11 +117,11 @@ async function main(): Promise<void> {
   // Optional benchmark: ?bench=300 draws N frames and reports ms/frame.
   if (params.has("bench")) {
     const n = Number(params.get("bench")) || 300;
-    drawTerrain(ctx, map, atlas, cam, canvas.width, canvas.height); // warmup
+    drawTerrain(ctx, map, atlas, cam, canvas.width, canvas.height, isBlank, atr); // warmup
     const t0 = performance.now();
     for (let i = 0; i < n; i++) {
       cam.x = (i % 2) * 16;
-      drawTerrain(ctx, map, atlas, cam, canvas.width, canvas.height);
+      drawTerrain(ctx, map, atlas, cam, canvas.width, canvas.height, isBlank, atr);
     }
     const ms = (performance.now() - t0) / n;
     document.title = `BENCH_MS=${ms.toFixed(4)} N=${n}`;
@@ -148,7 +160,7 @@ async function main(): Promise<void> {
   let lastFpsT = performance.now();
   const render = () => {
     cam = clampCamera(cam, map, canvas.width, canvas.height);
-    drawTerrain(ctx, map, atlas, cam, canvas.width, canvas.height);
+    drawTerrain(ctx, map, atlas, cam, canvas.width, canvas.height, isBlank, atr);
     drawEntities(ctx, entities, cam, canvas.width, canvas.height);
 
     framesDrawn++;
