@@ -8,6 +8,7 @@
     "build": "tsc && vite build",
     "test": "vitest run --reporter=default",
     "sim:hash": "tsx scripts/sim-hash.ts",
+    "gate:check": "tsx scripts/gate-check.ts",
     "dev:data": "OPEND2K_DATA=\"${OPEND2K_DATA:-$HOME/Library/Application Support/OpenD2K/Dune 2000/GameData/Dune2000-Gruntmods-1.6.7/Dune 2000/data}\" vite"
   },
   "keywords": [],

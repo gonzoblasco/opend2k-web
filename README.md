@@ -55,6 +55,17 @@ npm run sim:hash -- --map maps/6PLAY4.MAP --ticks 600 --seed 1
 - World positions in 16.16 fixed point (`0x10000` = 1 px).
 - `stateHash()` = SHA-256 over a canonical buffer; Node and browser agree.
 
+## Gate checks (M2 debt + M3)
+
+```sh
+OPEND2K_DATA="…" npm run gate:check -- --baseline-file gate/baseline-m2.json
+```
+
+Prints, per entity: the resolved DATA.R16 frame, its native size, the sprite/tile
+ratio and the house-colour pixel count — the numbers that caught four real
+rendering defects in M2 that screenshots did not. Exit `3` means *could not
+measure*, never a pass. Details and the M3 checklist: `docs/GATE-M3.md`.
+
 ## Scope — what M2 does and does NOT do
 
 **Does (M2 exit criteria, all verified):**

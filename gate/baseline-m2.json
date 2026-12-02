@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "milestone": "M2",
+  "note": "(kind:group:house) pairs that resolve to a frame but are type-0 / zero-size in DATA.R16. Known debt for the M3 gate: the list must shrink, never grow.",
+  "knownFailures": [
+    "building:16:0",
+    "building:16:1",
+    "building:16:2",
+    "building:16:3",
+    "building:16:4",
+    "building:16:5",
+    "building:16:6",
+    "building:16:7",
+    "building:16:16",
+    "building:16:17",
+    "building:17:0",
+    "building:17:1",
+    "building:17:2",
+    "building:17:3",
+    "building:17:4",
+    "building:17:5",
+    "building:17:6",
+    "building:17:7",
+    "building:17:16",
+    "building:17:17"
+  ]
+}
