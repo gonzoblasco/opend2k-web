@@ -3,6 +3,7 @@ import { parseR16 } from "./formats/r16";
 import { buildTilesetAtlas } from "./render/tileset";
 import { drawTerrain } from "./render/terrain";
 import { parseTiledata } from "./formats/tiledata";
+import { TileAtr } from "./formats/tileatr";
 import { buildEntities, drawEntities } from "./sim/entities";
 import { World } from "./sim/world";
 import { runTicks } from "./sim/loop";
@@ -11,6 +12,8 @@ import { clampCamera, type Camera } from "./render/camera";
 const params = new URLSearchParams(location.search);
 const MAP_PATH = params.get("map") ?? "Missions/A1V1.MAP";
 const TILESET = params.get("tileset") ?? "BLOXTREE.R16";
+// TILEATR must match the mission's tileset (from the .MIS): BLOXBGBS -> 3, BLOXTREE -> 1.
+const TILEATR = params.get("tileatr") ?? (/BLOXBGBS/i.test(TILESET) ? "3" : "1");
 
 async function fetchBytes(rel: string): Promise<Uint8Array> {
   // Cache-buster: the game data never changes while dev'ing, but a stale
@@ -72,7 +75,13 @@ async function main(): Promise<void> {
   new Uint8Array(mapAb).set(mapBuf);
   const map = parseMap(mapAb);
   const frames = parseR16(tsBuf);
-  const atlas = buildTilesetAtlas(frames);
+  let atr: TileAtr | undefined;
+  try {
+    atr = TileAtr.parse(await fetchBytes(`bin/TILEATR${TILEATR}.BIN`));
+  } catch {
+    atr = undefined; // no table: tiles drawn exactly as stored
+  }
+  const atlas = buildTilesetAtlas(frames, atr);
 
   const tdBuf = await fetchBytes("bin/TILEDATA.BIN");
   const table = parseTiledata(tdBuf);
