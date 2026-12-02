@@ -21,10 +21,18 @@ git clone https://github.com/gonzoblasco/opend2k-web.git
 cd opend2k-web
 npm install
 
-# Point at YOUR unpacked game data (never committed):
+# On macOS with OpenD2K installed, this uses the default data path automatically:
+npm run dev:data    # http://127.0.0.1:5173
+
+# Elsewhere, point at YOUR unpacked game data (never committed):
 export OPEND2K_DATA="/path/to/Dune 2000/data"
-npm run dev        # http://127.0.0.1:5173
+npm run dev
 ```
+
+> If the page says **“Server returned HTML instead of game data”**, the dev server
+> was started without `OPEND2K_DATA`. Stop it, export the variable (or use
+> `npm run dev:data`) and start again — without it, Vite serves `index.html` for
+> every `/gamedata/...` path.
 
 Choose a map and its tileset with query params (defaults: `Missions/A1V1.MAP` + `BLOXTREE.R16`):
 

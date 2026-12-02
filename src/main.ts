@@ -24,6 +24,15 @@ async function fetchBytes(rel: string): Promise<Uint8Array> {
 /** Fetch a .MAP and fail with a clear message if it is not one. */
 async function fetchMap(rel: string): Promise<Uint8Array> {
   const bytes = await fetchBytes(rel);
+  // Vite's SPA fallback returns index.html (200) for unknown paths, typically
+  // because OPEND2K_DATA was not exported when the dev server started.
+  const head = new TextDecoder().decode(bytes.subarray(0, 15)).trimStart().toLowerCase();
+  if (head.startsWith("<!doctype") || head.startsWith("<html")) {
+    throw new Error(
+      "Server returned HTML instead of game data. The dev server probably started WITHOUT OPEND2K_DATA." +
+      " Stop it, run `export OPEND2K_DATA=\"/path/to/Dune 2000/data\"` and `npm run dev` again.",
+    );
+  }
   if (!/\.map$/i.test(rel)) {
     throw new Error(`?map=${rel} is not a .MAP file. Use e.g. ?map=Missions/A1V1.MAP or ?map=maps/6PLAY4.MAP`);
   }
