@@ -1,4 +1,4 @@
-import { parseMap } from "./formats/map";
+import { parseMap, splitLayers } from "./formats/map";
 import { parseR16 } from "./formats/r16";
 import { buildTilesetAtlas } from "./render/tileset";
 import { drawTerrain } from "./render/terrain";
@@ -104,7 +104,8 @@ async function main(): Promise<void> {
   const [mapBuf, tsBuf] = await Promise.all([fetchMap(MAP_PATH), fetchBytes(TILESET)]);
   const mapAb = new ArrayBuffer(mapBuf.byteLength);
   new Uint8Array(mapAb).set(mapBuf);
-  const map = parseMap(mapAb);
+  const map = parseMap(mapAb, { allowTrailingBytes: true });
+  const layers = splitLayers(map);
   const frames = parseR16(tsBuf);
   let atr: TileAtr | undefined;
   try {
@@ -125,6 +126,7 @@ async function main(): Promise<void> {
   const isBlank = (t: number) => t < blank.length && blank[t] === 1;
 
   const atlas = buildTilesetAtlas(frames, atr);
+  const groundMap = { width: map.width, height: map.height, tiles: layers.ground, specials: map.specials };
 
   const tdBuf = await fetchBytes("bin/TILEDATA.BIN");
   const table = parseTiledata(tdBuf);
@@ -179,11 +181,11 @@ async function main(): Promise<void> {
   // Optional benchmark: ?bench=300 draws N frames and reports ms/frame.
   if (params.has("bench")) {
     const n = Number(params.get("bench")) || 300;
-    drawTerrain(ctx, map, atlas, cam, canvas.width, canvas.height, isBlank, atr); // warmup
+    drawTerrain(ctx, groundMap, atlas, cam, canvas.width, canvas.height, isBlank, atr); // warmup
     const t0 = performance.now();
     for (let i = 0; i < n; i++) {
       cam.x = (i % 2) * 16;
-      drawTerrain(ctx, map, atlas, cam, canvas.width, canvas.height, isBlank, atr);
+      drawTerrain(ctx, groundMap, atlas, cam, canvas.width, canvas.height, isBlank, atr);
     }
     const ms = (performance.now() - t0) / n;
     document.title = `BENCH_MS=${ms.toFixed(4)} N=${n}`;
@@ -222,7 +224,7 @@ async function main(): Promise<void> {
   let lastFpsT = performance.now();
   const render = () => {
     cam = clampCamera(cam, map, canvas.width, canvas.height);
-    drawTerrain(ctx, map, atlas, cam, canvas.width, canvas.height, isBlank, atr);
+    drawTerrain(ctx, groundMap, atlas, cam, canvas.width, canvas.height, isBlank, atr);
     if (spriteAtlas && templates) {
       drawSpriteEntities(ctx, entities, cam, canvas.width, canvas.height, spriteAtlas, frameFor);
     } else {
