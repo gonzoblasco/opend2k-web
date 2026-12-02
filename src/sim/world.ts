@@ -14,7 +14,15 @@ export interface Unit {
 }
 
 const MAGIC = [0x44, 0x32, 0x4b, 0x57]; // "D2KW"
-const VERSION = 1;
+const VERSION = 2;
+
+/**
+ * RNG draws consumed per tick, in a fixed documented order. M2 has no gameplay
+ * that needs randomness yet, so the tick burns a single draw as a placeholder
+ * for the sim's per-tick RNG use (see ADR-0002). The count is independent of the
+ * number of entities, so state is reproducible for any entity count.
+ */
+export const RNG_DRAWS_PER_TICK = 1;
 
 /**
  * Minimal deterministic world: tick counter, RNG, and entities at 16.16 pixel
@@ -40,6 +48,8 @@ export class World {
   }
 
   advance(): void {
+    // Consume the tick's RNG draws in a fixed order (F2: rng is now used).
+    for (let i = 0; i < RNG_DRAWS_PER_TICK; i++) this.rng.next();
     this.tick++;
   }
 
