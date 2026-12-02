@@ -3,8 +3,9 @@
 A **local, TypeScript** study re-implementation of the [OpenD2K](https://github.com/OpenD2K/opend2k)
 engine (a faithful rebuild of *Dune 2000*). It loads the player's own game data
 through a read-only local dev-server and draws the classic 2D terrain plus the
-entities placed on the map. This is the **M1 milestone**: a visible, deterministic
-foundation — not a playable game (see *Scope* below).
+entities placed on the map. This is the **M2 milestone**: real unit and building
+sprites from the player's own data, drawn in a three-layer scene — still not a
+playable game (see *Scope* below).
 
 ## Requirements
 
@@ -54,21 +55,47 @@ npm run sim:hash -- --map maps/6PLAY4.MAP --ticks 600 --seed 1
 - World positions in 16.16 fixed point (`0x10000` = 1 px).
 - `stateHash()` = SHA-256 over a canonical buffer; Node and browser agree.
 
-## Scope — what M1 does and does NOT do
+## Scope — what M2 does and does NOT do
 
-**Does (M1 exit criteria, all verified):**
+**Does (M2 exit criteria, all verified):**
 - Loads a real `.MAP` (validated against `docs/formats.md`) and a real `.R16` tileset.
 - Draws the classic square 32-px grid terrain in Canvas2D with culling and pan/zoom
   (the renderer is *not* isometric; the iso feel comes from the art).
-- Places the map's `special`-layer entities (via `TILEDATA.BIN`) as coloured band markers.
+- Parses `bin/Templates.bin` (unit/building templates, art tables, house versions) exactly
+  as `src/formats/templates.cpp` does — cumulative art offsets, not index tables.
+- Draws real unit and building sprites from `DATA.R16`, recolouring house shades
+  (palette indices 240-255) with `bin/COLOURS.BIN`; index 0 transparent, index 1 shadow.
+- Three-layer scene: ground (concrete/spice-aware), then entities in painter order
+  (row, column, buildings before units on a tied cell) with the engine's `artHeight`
+  anchor and full-rect culling.
 - Runs a deterministic fixed-tick clock and a reproducible state hash (Node == browser).
 
-**Does NOT (planned for M2+):**
-- No real unit/building sprites (need `Templates.bin`); entities are markers.
+**Does NOT (planned for M3+):**
+- No animations: only each entity's rest frame is drawn (no walk/attack/build frames).
 - No gameplay: no movement, pathfinding, combat, economy, production or AI.
-- No 3D. Unknown/unmodelled tiles may render as transparent or mis-indexed.
-- `.MAP` parsing currently requires an exact file size; some community maps carry
-  trailing bytes and will be rejected (1 of 43 maps in a sample) — hardening planned.
+- No 3D. Spice tiles that need the neighbour-mask tables still draw the ground tile
+  (spice selection is behind an off-by-default flag, documented as debt).
+- House defaults to the entity's side: `.MIS` files are not read yet, so campaign house
+  assignment is unverified. Worms (`unitArt = -1`, no rest frame) are skipped.
+- On maps smaller than the viewport the initial camera is clamped to the edge (M3).
+
+## How to see M2
+
+```bash
+# point OPEND2K_DATA at your Dune 2000 `data` folder (or copy .env.example)
+export OPEND2K_DATA="$HOME/Library/Application Support/OpenD2K/Dune 2000/GameData/<mod>/Dune 2000/data"
+npm run dev:data
+```
+
+Then open:
+
+- `http://127.0.0.1:5173/?map=Missions/A1V1.MAP&tileset=BLOXTREE.R16` — a campaign
+  map with an Atreides Construction Yard and infantry.
+- `http://127.0.0.1:5173/?map=maps/6PLAY4.MAP&tileset=BLOXTREE.R16` — a skirmish map.
+
+Drag to pan, wheel to zoom (1×–4×). The camera starts centred on the map's entities.
+The HUD shows map size, entity count and zoom. `?hash=1&map=...&ticks=600&seed=1` prints a
+deterministic state hash that matches the Node CLI (`npm run sim:hash`).
 
 ## Attribution & license
 
