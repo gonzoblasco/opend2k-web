@@ -53,6 +53,10 @@ export default function gamedataPlugin() {
 
         const clean = decoded.replace(/^\/+/, '');
 
+        // Never let the browser cache game data: a stale entry can serve the
+        // wrong file's bytes (a .MIS instead of a .MAP, etc.).
+        res.setHeader('Cache-Control', 'no-store');
+
         if (clean === 'manifest.json') {
           res.setHeader('Content-Type', 'application/json');
           res.end(JSON.stringify(generateManifest(root)));

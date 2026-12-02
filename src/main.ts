@@ -13,7 +13,10 @@ const MAP_PATH = params.get("map") ?? "Missions/A1V1.MAP";
 const TILESET = params.get("tileset") ?? "BLOXTREE.R16";
 
 async function fetchBytes(rel: string): Promise<Uint8Array> {
-  const res = await fetch(`/gamedata/${rel}`);
+  // Cache-buster: the game data never changes while dev'ing, but a stale
+  // 304/disk cache can serve a different file's bytes. Always go to network.
+  const url = `/gamedata/${rel}?t=${Date.now()}`;
+  const res = await fetch(url, { cache: "no-store" });
   if (!res.ok) throw new Error(`GET /gamedata/${rel} -> ${res.status}`);
   return new Uint8Array(await res.arrayBuffer());
 }
