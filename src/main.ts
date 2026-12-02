@@ -94,8 +94,9 @@ function drawScene(
       worldX = e.tx * TILE + TILE / 2 - spr.width / 2;
       worldY = e.ty * TILE + TILE / 2 - spr.height / 2;
     }
-    // One scale for both position and size, or sprites drift as world coords grow.
-    const scale = cam.zoom * 2; // DATA.R16 unit art is small; draw 2x
+    // Uniform engine scale (map_renderer.cpp:1049 blit / :945 terrain): same zoom for
+    // position and size, matching the terrain. No extra multiplier.
+    const scale = cam.zoom;
     const sxp = (worldX - cam.x) * scale;
     const syp = (worldY - cam.y) * scale;
     if (!isVisible(worldX, worldY, spr.width, spr.height, cam.x, cam.y, viewW, viewH, scale)) continue;
@@ -195,6 +196,7 @@ async function main(): Promise<void> {
   }
 
   let cam: Camera = { x: 0, y: 0, zoom: 1 };
+  let camCentered = false;
 
   // Optional benchmark: ?bench=300 draws N frames and reports ms/frame.
   if (params.has("bench")) {
@@ -241,6 +243,14 @@ async function main(): Promise<void> {
   let framesDrawn = 0;
   let lastFpsT = performance.now();
   const render = () => {
+    // Frame the action once: centre on the mean of entity positions.
+    if (!camCentered && entities.length > 0) {
+      let sx = 0, sy = 0;
+      for (const e of entities) { sx += (e.tx + 0.5) * 32; sy += (e.ty + 0.5) * 32; }
+      cam.x = sx / entities.length - canvas.width / 2 / cam.zoom;
+      cam.y = sy / entities.length - canvas.height / 2 / cam.zoom;
+      camCentered = true;
+    }
     cam = clampCamera(cam, map, canvas.width, canvas.height);
     drawTerrain(ctx, groundMap, atlas, cam, canvas.width, canvas.height);
     if (spriteAtlas && templates && artFrames) {
