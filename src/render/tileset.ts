@@ -36,8 +36,15 @@ export function buildTilesetAtlas(frames: R16Frame[]): OffscreenCanvas {
     const rgba = new Uint8ClampedArray(f.w * f.h * 4);
     if (f.bpp === 16) {
       const src = f.pixels as Uint16Array;
+      // M1 shim: tiles that are almost entirely transparent-black (0x0000) are
+      // "outside map" / object-overlay tiles; the real engine composites them
+      // with other layers. Paint them as sand so they don't read as holes.
+      let black = 0;
+      for (let j = 0; j < src.length; j++) if (src[j] === 0) black++;
+      const mostlyBlack = black / src.length > 0.9;
       for (let j = 0; j < src.length; j++) {
-        const [r, g, b] = rgb555ToRgba(src[j]);
+        let [r, g, b] = rgb555ToRgba(src[j]);
+        if (mostlyBlack) { r = 214; g = 173; b = 120; }
         const off = j * 4;
         rgba[off] = r; rgba[off + 1] = g; rgba[off + 2] = b; rgba[off + 3] = 255;
       }
