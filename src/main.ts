@@ -8,6 +8,7 @@ import { buildEntities, drawEntities } from "./sim/entities";
 import { parseTemplates, unitTemplateForGroup, buildingTemplateForGroup, unitArtFrame, buildingArtFrame, type Templates } from "./formats/templates";
 import { parseColours } from "./formats/colours";
 import { SpriteAtlas } from "./render/sprites";
+import { painterOrder, isVisible } from "./render/scene";
 import { World } from "./sim/world";
 import { runTicks } from "./sim/loop";
 import { clampCamera, type Camera } from "./render/camera";
@@ -55,8 +56,8 @@ async function fetchMap(rel: string): Promise<Uint8Array> {
   return bytes;
 }
 
-/** Draw real DATA.R16 sprites, anchored so the sprite bottom-centre sits on the cell centre. */
-function drawSpriteEntities(
+/** Draw the object layer in painter order, anchored by each frame's (xoff,yoff). */
+function drawScene(
   ctx: CanvasRenderingContext2D,
   entities: import("./formats/tiledata").Entity[],
   cam: import("./render/camera").Camera,
@@ -64,22 +65,27 @@ function drawSpriteEntities(
   viewH: number,
   atlas: SpriteAtlas,
   frameFor: (kind: string, group: number, side: number) => number,
+  frames: import("./formats/r16").R16Frame[],
 ): void {
   const TILE = 32;
-  for (const e of entities) {
+  const drawables = entities.map((e, i) => ({ kind: e.kind, tx: e.tx, ty: e.ty, index: i, e }));
+  for (const d of painterOrder(drawables)) {
+    const e = d.e;
     const frame = frameFor(e.kind, e.type, e.side);
     if (frame < 0) continue;
+    const f = frames[frame];
+    if (!f) continue;
     const spr = atlas.sprite(frame, e.side & 7);
     if (!spr) continue;
-    const cx = (e.tx * TILE + TILE / 2 - cam.x) * cam.zoom;
-    const cy = (e.ty * TILE + TILE / 2 - cam.y) * cam.zoom;
-    const scale = cam.zoom * 2; // DATA.R16 unit art is small; draw 2x so it reads
-    const w = spr.width * scale;
-    const h = spr.height * scale;
-    const x = cx - w / 2;
-    const y = cy - h / 2;
-    if (x > viewW || y > viewH || x + w < 0 || y + h < 0) continue;
-    ctx.drawImage(spr, x, y, w, h);
+    // hotspot at cell top-left + frame offset; fall back to centring if no offset
+    const hasOffset = f.xoff !== 0 || f.yoff !== 0;
+    const ox = hasOffset ? f.xoff : Math.floor((TILE - f.w) / 2);
+    const oy = hasOffset ? f.yoff : Math.floor((TILE - f.h) / 2);
+    const worldX = e.tx * TILE + ox;
+    const worldY = e.ty * TILE + oy;
+    if (!isVisible(worldX, worldY, spr.width, spr.height, cam.x, cam.y, viewW, viewH, cam.zoom)) continue;
+    const scale = cam.zoom * 2; // DATA.R16 unit art is small
+    ctx.drawImage(spr, (worldX - cam.x) * cam.zoom, (worldY - cam.y) * cam.zoom, spr.width * scale, spr.height * scale);
   }
 }
 
@@ -181,11 +187,11 @@ async function main(): Promise<void> {
   // Optional benchmark: ?bench=300 draws N frames and reports ms/frame.
   if (params.has("bench")) {
     const n = Number(params.get("bench")) || 300;
-    drawTerrain(ctx, groundMap, atlas, cam, canvas.width, canvas.height, isBlank, atr); // warmup
+    drawTerrain(ctx, groundMap, atlas, cam, canvas.width, canvas.height); // warmup
     const t0 = performance.now();
     for (let i = 0; i < n; i++) {
       cam.x = (i % 2) * 16;
-      drawTerrain(ctx, groundMap, atlas, cam, canvas.width, canvas.height, isBlank, atr);
+      drawTerrain(ctx, groundMap, atlas, cam, canvas.width, canvas.height);
     }
     const ms = (performance.now() - t0) / n;
     document.title = `BENCH_MS=${ms.toFixed(4)} N=${n}`;
@@ -224,9 +230,9 @@ async function main(): Promise<void> {
   let lastFpsT = performance.now();
   const render = () => {
     cam = clampCamera(cam, map, canvas.width, canvas.height);
-    drawTerrain(ctx, groundMap, atlas, cam, canvas.width, canvas.height, isBlank, atr);
+    drawTerrain(ctx, groundMap, atlas, cam, canvas.width, canvas.height);
     if (spriteAtlas && templates) {
-      drawSpriteEntities(ctx, entities, cam, canvas.width, canvas.height, spriteAtlas, frameFor);
+      drawScene(ctx, entities, cam, canvas.width, canvas.height, spriteAtlas, frameFor, frames);
     } else {
       drawEntities(ctx, entities, cam, canvas.width, canvas.height);
     }
