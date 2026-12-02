@@ -159,3 +159,30 @@ export function buildingArtFrame(t: Templates, buildingArtIndex: number): number
   if (buildingArtIndex < 0 || buildingArtIndex >= t.art.buildingArtCount || buildingArtIndex >= t.art.buildingArtDirections.length) return -1;
   return NUM_TECHNICAL_GRAPHICAL_ENTRIES + t.art.buildingArtDirections[buildingArtIndex];
 }
+
+/**
+ * Templates for a unit group, filtered to a house. `unitGroup` in TILEDATA is the
+ * group id; a group has one template per house version (ownerHouse bitmask).
+ * Falls back to the first template of that group when no house matches.
+ */
+export function unitTemplateForGroup(t: Templates, group: number, house: number): UnitTemplate | null {
+  let fallback: UnitTemplate | null = null;
+  for (let i = 0; i < t.art.unitCount; i++) {
+    const u = t.units[i];
+    if (u.unitGroup !== group) continue;
+    if (fallback === null) fallback = u;
+    if (u.ownerHouse & (1 << house)) return u;
+  }
+  return fallback;
+}
+
+export function buildingTemplateForGroup(t: Templates, group: number, house: number): BuildingTemplate | null {
+  let fallback: BuildingTemplate | null = null;
+  for (let i = 0; i < t.art.buildingCount; i++) {
+    const b = t.buildings[i];
+    if (b.buildingGroup !== group) continue;
+    if (fallback === null) fallback = b;
+    if (b.ownerHouse & (1 << house)) return b;
+  }
+  return fallback;
+}

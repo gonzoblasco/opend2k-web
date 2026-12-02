@@ -5,6 +5,9 @@ import { drawTerrain } from "./render/terrain";
 import { parseTiledata } from "./formats/tiledata";
 import { TileAtr } from "./formats/tileatr";
 import { buildEntities, drawEntities } from "./sim/entities";
+import { parseTemplates, unitTemplateForGroup, buildingTemplateForGroup, unitArtFrame, buildingArtFrame, type Templates } from "./formats/templates";
+import { parseColours } from "./formats/colours";
+import { SpriteAtlas } from "./render/sprites";
 import { World } from "./sim/world";
 import { runTicks } from "./sim/loop";
 import { clampCamera, type Camera } from "./render/camera";
@@ -50,6 +53,34 @@ async function fetchMap(rel: string): Promise<Uint8Array> {
     );
   }
   return bytes;
+}
+
+/** Draw real DATA.R16 sprites, anchored so the sprite bottom-centre sits on the cell centre. */
+function drawSpriteEntities(
+  ctx: CanvasRenderingContext2D,
+  entities: import("./formats/tiledata").Entity[],
+  cam: import("./render/camera").Camera,
+  viewW: number,
+  viewH: number,
+  atlas: SpriteAtlas,
+  frameFor: (kind: string, group: number, side: number) => number,
+): void {
+  const TILE = 32;
+  for (const e of entities) {
+    const frame = frameFor(e.kind, e.type, e.side);
+    if (frame < 0) continue;
+    const spr = atlas.sprite(frame, e.side & 7);
+    if (!spr) continue;
+    const cx = (e.tx * TILE + TILE / 2 - cam.x) * cam.zoom;
+    const cy = (e.ty * TILE + TILE / 2 - cam.y) * cam.zoom;
+    const scale = cam.zoom * 2; // DATA.R16 unit art is small; draw 2x so it reads
+    const w = spr.width * scale;
+    const h = spr.height * scale;
+    const x = cx - w / 2;
+    const y = cy - h / 2;
+    if (x > viewW || y > viewH || x + w < 0 || y + h < 0) continue;
+    ctx.drawImage(spr, x, y, w, h);
+  }
 }
 
 async function main(): Promise<void> {
@@ -98,6 +129,37 @@ async function main(): Promise<void> {
   const tdBuf = await fetchBytes("bin/TILEDATA.BIN");
   const table = parseTiledata(tdBuf);
   const entities = buildEntities(map, table);
+
+  // M2 art: real sprites from DATA.R16 + Templates.bin + COLOURS.BIN.
+  let spriteAtlas: SpriteAtlas | null = null;
+  let templates: Templates | null = null;
+  try {
+    const [dataBuf, tplBuf, colBuf] = await Promise.all([
+      fetchBytes("DATA.R16"),
+      fetchBytes("bin/Templates.bin"),
+      fetchBytes("bin/COLOURS.BIN"),
+    ]);
+    templates = parseTemplates(tplBuf);
+    const ramps = parseColours(colBuf);
+    spriteAtlas = new SpriteAtlas(parseR16(dataBuf), ramps);
+  } catch (e) {
+    console.warn("art unavailable, falling back to markers:", e);
+  }
+
+  /** Resolve the DATA.R16 frame for an entity (unit or building), or -1. */
+  const frameFor = (kind: string, group: number, side: number): number => {
+    if (!templates) return -1;
+    const house = side & 7;
+    if (kind === "unit") {
+      const u = unitTemplateForGroup(templates, group, house);
+      return u ? unitArtFrame(templates, u.unitArt) : -1;
+    }
+    if (kind === "building") {
+      const b = buildingTemplateForGroup(templates, group, house);
+      return b ? buildingArtFrame(templates, b.buildingArt) : -1;
+    }
+    return -1;
+  };
 
   // Browser hash mode: same input as the Node CLI must print the same hash.
   if (params.has("hash")) {
@@ -161,14 +223,18 @@ async function main(): Promise<void> {
   const render = () => {
     cam = clampCamera(cam, map, canvas.width, canvas.height);
     drawTerrain(ctx, map, atlas, cam, canvas.width, canvas.height, isBlank, atr);
-    drawEntities(ctx, entities, cam, canvas.width, canvas.height);
+    if (spriteAtlas && templates) {
+      drawSpriteEntities(ctx, entities, cam, canvas.width, canvas.height, spriteAtlas, frameFor);
+    } else {
+      drawEntities(ctx, entities, cam, canvas.width, canvas.height);
+    }
 
     framesDrawn++;
     const now = performance.now();
     if (now - lastFpsT >= 500) {
       const fps = (framesDrawn * 1000) / (now - lastFpsT);
       hud.textContent =
-        `${map.width}×${map.height} · ${TILESET} · ${entities.length} ent · zoom ${cam.zoom}× · ${fps.toFixed(0)} fps · drag=pan wheel=zoom`;
+        `${map.width}×${map.height} · ${entities.length} ent · zoom ${cam.zoom}× · ${fps.toFixed(0)} fps · drag=pan wheel=zoom`;
       framesDrawn = 0;
       lastFpsT = now;
     }
