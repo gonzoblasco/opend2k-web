@@ -5,7 +5,7 @@ import { drawTerrain } from "./render/terrain";
 import { parseTiledata } from "./formats/tiledata";
 import { TileAtr } from "./formats/tileatr";
 import { buildEntities, drawEntities } from "./sim/entities";
-import { parseTemplates, computeImageIndexes, unitFrameFor, buildingFrameFor, type Templates, type ArtIndexes } from "./formats/templates";
+import { parseTemplates, computeImageIndexes, unitFrameFor, buildingFrameFor, buildingHouseVersion, type Templates, type ArtIndexes } from "./formats/templates";
 import { parseColours } from "./formats/colours";
 import { SpriteAtlas } from "./render/sprites";
 import { painterOrder, isVisible } from "./render/scene";
@@ -66,6 +66,7 @@ function drawScene(
   atlas: SpriteAtlas,
   frameFor: (kind: string, group: number, side: number) => number,
   frames: import("./formats/r16").R16Frame[],
+  templates: Templates,
 ): void {
   const TILE = 32;
   const drawables = entities.map((e, i) => ({ kind: e.kind, tx: e.tx, ty: e.ty, index: i, e }));
@@ -77,15 +78,28 @@ function drawScene(
     if (!f) continue;
     const spr = atlas.sprite(frame, e.side & 7);
     if (!spr) continue;
-    // hotspot at cell top-left + frame offset; fall back to centring if no offset
-    const hasOffset = f.xoff !== 0 || f.yoff !== 0;
-    const ox = hasOffset ? f.xoff : Math.floor((TILE - f.w) / 2);
-    const oy = hasOffset ? f.yoff : Math.floor((TILE - f.h) / 2);
-    const worldX = e.tx * TILE + ox;
-    const worldY = e.ty * TILE + oy;
-    if (!isVisible(worldX, worldY, spr.width, spr.height, cam.x, cam.y, viewW, viewH, cam.zoom)) continue;
-    const scale = cam.zoom * 2; // DATA.R16 unit art is small
-    ctx.drawImage(spr, (worldX - cam.x) * cam.zoom, (worldY - cam.y) * cam.zoom, spr.width * scale, spr.height * scale);
+    // Anchor like the engine (map_renderer.cpp:1949, blitUnit:1061-1074):
+    //   building: anchorY = ty*32 + template.artHeight; screen top = anchor - frame.y
+    //   unit:     anchor at cell centre; sprite centred on it
+    let worldX: number;
+    let worldY: number;
+    if (e.kind === "building") {
+      const tpl = buildingHouseVersion(templates, e.type, e.side & 7);
+      const artH = tpl >= 0 ? templates.buildings[tpl].artHeight : 0;
+      const anchorX = e.tx * TILE;
+      const anchorY = e.ty * TILE + artH;
+      worldX = anchorX - f.xoff;
+      worldY = anchorY - f.yoff;
+    } else {
+      worldX = e.tx * TILE + TILE / 2 - spr.width / 2;
+      worldY = e.ty * TILE + TILE / 2 - spr.height / 2;
+    }
+    // One scale for both position and size, or sprites drift as world coords grow.
+    const scale = cam.zoom * 2; // DATA.R16 unit art is small; draw 2x
+    const sxp = (worldX - cam.x) * scale;
+    const syp = (worldY - cam.y) * scale;
+    if (!isVisible(worldX, worldY, spr.width, spr.height, cam.x, cam.y, viewW, viewH, scale)) continue;
+    ctx.drawImage(spr, sxp, syp, spr.width * scale, spr.height * scale);
   }
 }
 
@@ -142,6 +156,7 @@ async function main(): Promise<void> {
   let spriteAtlas: SpriteAtlas | null = null;
   let templates: Templates | null = null;
   let artIndexes: ArtIndexes | null = null;
+  let artFrames: import("./formats/r16").R16Frame[] | null = null;
   try {
     const [dataBuf, tplBuf, colBuf] = await Promise.all([
       fetchBytes("DATA.R16"),
@@ -151,7 +166,8 @@ async function main(): Promise<void> {
     templates = parseTemplates(tplBuf);
     artIndexes = computeImageIndexes(templates);
     const ramps = parseColours(colBuf);
-    spriteAtlas = new SpriteAtlas(parseR16(dataBuf), ramps);
+    artFrames = parseR16(dataBuf);
+    spriteAtlas = new SpriteAtlas(artFrames, ramps);
   } catch (e) {
     console.warn("art unavailable, falling back to markers:", e);
   }
@@ -161,7 +177,7 @@ async function main(): Promise<void> {
     if (!templates || !artIndexes) return -1;
     const house = side & 7;
     if (kind === "unit") return unitFrameFor(templates, artIndexes, group, house);
-    if (kind === "building") return buildingFrameFor(templates, artIndexes, group, house);
+    if (kind === "building") return buildingFrameFor(templates, artIndexes, group, house, isBlank);
     return -1;
   };
 
@@ -227,8 +243,8 @@ async function main(): Promise<void> {
   const render = () => {
     cam = clampCamera(cam, map, canvas.width, canvas.height);
     drawTerrain(ctx, groundMap, atlas, cam, canvas.width, canvas.height);
-    if (spriteAtlas && templates) {
-      drawScene(ctx, entities, cam, canvas.width, canvas.height, spriteAtlas, frameFor, frames);
+    if (spriteAtlas && templates && artFrames) {
+      drawScene(ctx, entities, cam, canvas.width, canvas.height, spriteAtlas, frameFor, artFrames, templates);
     } else {
       drawEntities(ctx, entities, cam, canvas.width, canvas.height);
     }

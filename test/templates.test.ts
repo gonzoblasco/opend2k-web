@@ -6,6 +6,7 @@ import {
   unitFrameFor,
   buildingFrameFor,
   unitHouseVersion,
+  buildingHouseVersion,
   NUM_TECHNICAL_GRAPHICAL_ENTRIES,
 } from "../src/formats/templates";
 import { parseR16 } from "../src/formats/r16";
@@ -79,4 +80,25 @@ test.skipIf(!D)("house version picks the LAST ownerHouse match, like the engine"
     const v = unitHouseVersion(t, group, h);
     expect(v).toBeGreaterThanOrEqual(0);
   }
+});
+
+test.skipIf(!D)("building frame is first+1 (real image), not first (type-0 base)", () => {
+  const t = parseTemplates(readFileSync(`${D}/bin/Templates.bin`));
+  const idx = computeImageIndexes(t);
+  const frames = parseR16(readFileSync(`${D}/DATA.R16`));
+  const blank = (f: number) => {
+    const fr = frames[f];
+    if (!fr || fr.type === 0) return true;
+    const p = fr.pixels as Uint16Array | Uint8Array;
+    let z = 0;
+    for (let i = 0; i < p.length; i++) if (p[i] === 0) z++;
+    return z / p.length > 0.9;
+  };
+  // group 0 = Construction Yard: first is type-0, first+1 is the real image
+  const f = buildingFrameFor(t, idx, 0, 0, blank);
+  const first = idx.buildingArtFirstFrame[t.buildings[buildingHouseVersion(t, 0, 0)].buildingArt];
+  expect(f).toBe(first + 1);
+  expect(frames[f]).toBeDefined();
+  expect(frames[f].type).not.toBe(0);
+  expect(frames[f].w).toBeGreaterThan(0);
 });

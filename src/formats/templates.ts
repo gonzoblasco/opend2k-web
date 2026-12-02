@@ -25,6 +25,8 @@ export interface BuildingTemplate {
   ownerHouse: number;
   buildingArt: number;
   buildingGroup: number;
+  artHeight: number;
+  artWidth: number;
   directionFrames: Uint8Array; // 32 bytes at offset 100
 }
 
@@ -81,6 +83,8 @@ const U_DIRF = 60;
 const B_OWNER = 4;
 const B_ART = 20;
 const B_GROUP = 136;
+const B_ART_H = 134;
+const B_ART_W = 135;
 const B_DIRF = 100;
 
 // Table offsets relative to OFF_TABLES.
@@ -126,6 +130,8 @@ export function parseTemplates(buf: Uint8Array): Templates {
       ownerHouse: dv.getUint8(o + B_OWNER),
       buildingArt: dv.getInt32(o + B_ART, true),
       buildingGroup: dv.getUint8(o + B_GROUP),
+      artHeight: dv.getUint8(o + B_ART_H),
+      artWidth: dv.getUint8(o + B_ART_W),
       directionFrames: buf.subarray(o + B_DIRF, o + B_DIRF + 32),
     });
   }
@@ -231,11 +237,26 @@ export function unitFrameFor(t: Templates, idx: ArtIndexes, group: number, house
   return idx.unitArtFirstFrame[art];
 }
 
-/** Frame of a building group's art for a house, or -1. */
-export function buildingFrameFor(t: Templates, idx: ArtIndexes, group: number, house: number): number {
+/**
+ * Frame of a building group's art for a house, or -1.
+ *
+ * The engine draws buildings at `buildingArtFirstFrame[art] + 1` (map_renderer.cpp:1644),
+ * falling back to `first` only for base-only arts (no image at first+1). frameIsBlank
+ * lets the caller tell a real image from an empty (type-0) slot so we prefer +1.
+ */
+export function buildingFrameFor(
+  t: Templates,
+  idx: ArtIndexes,
+  group: number,
+  house: number,
+  frameIsBlank?: (frame: number) => boolean,
+): number {
   const v = buildingHouseVersion(t, group, house);
   if (v < 0) return -1;
   const art = t.buildings[v].buildingArt;
   if (art < 0 || art >= MAX_BUILDING_ART || idx.buildingArtFirstFrame[art] < 0) return -1;
-  return idx.buildingArtFirstFrame[art];
+  const first = idx.buildingArtFirstFrame[art];
+  const main = first + 1; // engine's main frame
+  if (!frameIsBlank) return main;
+  return frameIsBlank(main) ? first : main;
 }
